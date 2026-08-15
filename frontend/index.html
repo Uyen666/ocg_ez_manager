@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OCG EZ Manager - 遊戲王 OCG 實體卡智能掃描與卡冊管理系統</title>
+  <link rel="stylesheet" href="/style.css">
+  <!-- Vue 3 and FontAwesome icons -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="logo-container">
+        <div class="logo-badge">OCG</div>
+        <div class="app-title">EZ Manager <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: normal;">v1.0 (牌手特化版)</span></div>
+      </div>
+
+      <nav class="nav-tabs">
+        <button class="nav-tab" :class="{ active: currentTab === 'scanner' }" @click="currentTab = 'scanner'">
+          <i class="fa-solid fa-camera"></i> 智慧掃描入庫
+        </button>
+        <button class="nav-tab" :class="{ active: currentTab === 'deck' }" @click="currentTab = 'deck'">
+          <i class="fa-solid fa-layer-group"></i> 牌組缺卡與取卡
+        </button>
+        <button class="nav-tab" :class="{ active: currentTab === 'inventory' }" @click="currentTab = 'inventory'">
+          <i class="fa-solid fa-book-bookmark"></i> 實體卡冊與庫存
+        </button>
+      </nav>
+
+      <div class="status-pill">
+        <div class="status-dot"></div>
+        <span>{{ wsConnected ? '鏡頭/引擎連線正常' : '後端連接中...' }}</span>
+      </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="main-content">
+      
+      <!-- TAB 1: SMART SCANNER -->
+      <section v-if="currentTab === 'scanner'" class="scanner-grid">
+        <!-- Video Stream Column -->
+        <div class="video-card">
+          <div class="video-header">
+            <div style="font-weight: 700; display: flex; align-items: center; gap: 8px;">
+              <i class="fa-solid fa-video" style="color: var(--accent-gold);"></i> 
+              即時鏡頭視野 (Native Stream)
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <button class="btn btn-sm" :class="{ 'btn-primary': multiMode }" @click="toggleMultiMode">
+                <i class="fa-solid fa-clone"></i> {{ multiMode ? '多張模式 ON' : '單張模式' }}
+              </button>
+              <button class="btn btn-sm" :class="{ 'btn-primary': autoScan }" @click="toggleAutoScan">
+                <i class="fa-solid fa-wand-magic-sparkles"></i> {{ autoScan ? '自動感應 ON' : '手動快門' }}
+              </button>
+            </div>
+          </div>
+
+          <div class="video-wrapper">
+            <img :src="videoFeedUrl" alt="Live Camera" class="live-stream-img" @error="handleVideoError" />
+            <!-- Overlay Crosshair Guide -->
+            <div class="hud-overlay" style="display: flex; justify-content: center; align-items: center;">
+              <div style="border: 2px dashed rgba(229, 169, 60, 0.4); width: 220px; height: 320px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: rgba(229, 169, 60, 0.6); font-size: 0.85rem;">
+                置入 OCG 卡片區域
+              </div>
+            </div>
+          </div>
+
+          <div class="scanner-controls">
+            <div style="font-size: 0.85rem; color: var(--text-muted);">
+              快捷鍵：<kbd style="background: #2b3644; padding: 2px 6px; border-radius: 4px; color: #fff;">空白鍵</kbd> 手動快門 | 
+              <kbd style="background: #2b3644; padding: 2px 6px; border-radius: 4px; color: #fff;">1~5</kbd> 選罕貴度
+            </div>
+            <button class="btn btn-primary" @click="triggerManualScan">
+              <i class="fa-solid fa-camera-retro"></i> 立即掃描 (空白鍵)
+            </button>
+          </div>
+        </div>
+
+        <!-- Target Destination & Quick Scan History -->
+        <div style="display: flex; flex-direction: column; gap: 1.5rem;">
+          <!-- Target Destination Card -->
+          <div class="video-card" style="padding: 18px;">
+            <div style="font-weight: 700; margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
+              <i class="fa-solid fa-box-archive" style="color: var(--accent-gold);"></i> 當前掃描預設存入位置
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;">
+              <div>
+                <label style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;">目標容器</label>
+                <select v-model="selectedStorageId" style="width: 100%; background: var(--bg-tertiary); color: #fff; border: 1px solid var(--border-color); padding: 8px; border-radius: 6px;">
+                  <option v-for="c in containers" :key="c.storage_id" :value="c.storage_id">{{ c.name }}</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;">頁碼 (卡冊)</label>
+                <input type="number" min="1" max="50" v-model.number="currentPageNum" style="width: 100%; background: var(--bg-tertiary); color: #fff; border: 1px solid var(--border-color); padding: 8px; border-radius: 6px;" />
+              </div>
+            </div>
+            <div style="font-size: 0.8rem; color: var(--accent-cyan); display: flex; align-items: center; gap: 6px;">
+              <i class="fa-solid fa-circle-info"></i> 每入庫一張，格子序號將自動遞增 (1 ➔ 9)。
+            </div>
+          </div>
+
+          <!-- Quick Test / Search Input -->
+          <div class="video-card" style="padding: 18px;">
+            <div style="font-weight: 700; margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
+              <i class="fa-solid fa-magnifying-glass" style="color: var(--accent-gold);"></i> 手動搜尋/卡號快速觸發
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <input type="text" v-model="searchQuery" @keyup.enter="triggerSearchScan" placeholder="輸入卡號(如 RC04-JP009) 或 卡名" style="flex: 1; background: var(--bg-tertiary); color: #fff; border: 1px solid var(--border-color); padding: 8px 12px; border-radius: 6px;" />
+              <button class="btn btn-sm btn-primary" @click="triggerSearchScan">觸發</button>
+            </div>
+          </div>
+
+          <!-- Recent Added Cards -->
+          <div class="video-card" style="padding: 18px; flex: 1;">
+            <div style="font-weight: 700; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
+              <span><i class="fa-solid fa-clock-rotate-left" style="color: var(--accent-gold);"></i> 最近入庫記錄</span>
+              <span style="font-size: 0.8rem; color: var(--text-muted);">共 {{ recentAdded.length }} 筆</span>
+            </div>
+            <div v-if="recentAdded.length === 0" style="text-align: center; color: var(--text-muted); padding: 20px 0;">
+              尚未有掃描入庫記錄，請掃描卡片或使用手動測試。
+            </div>
+            <div v-else style="display: flex; flex-direction: column; gap: 8px; max-height: 240px; overflow-y: auto;">
+              <div v-for="item in recentAdded" :key="item.item_id" style="display: flex; justify-content: space-between; align-items: center; background: var(--bg-tertiary); padding: 8px 12px; border-radius: 6px; font-size: 0.88rem;">
+                <div>
+                  <strong style="color: #fff;">{{ item.card_name_zh || item.card_name_ja }}</strong>
+                  <span style="color: var(--text-muted); font-size: 0.78rem; margin-left: 6px;">[{{ item.set_code }}]</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <span class="hotkey-badge">{{ item.rarity }}</span>
+                  <span style="font-size: 0.75rem; color: var(--accent-cyan);">P.{{ item.page_num }}-#{{ item.slot_num }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: DECK & YDK ANALYZER -->
+      <section v-if="currentTab === 'deck'" style="display: flex; flex-direction: column; gap: 1.5rem;">
+        <!-- Strategy & Import Toolbar -->
+        <div class="video-card" style="padding: 20px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <div>
+              <h2 style="font-size: 1.2rem; font-weight: 700;">🃏 .YDK 牌組缺卡智能診斷與實體取卡</h2>
+              <p style="font-size: 0.85rem; color: var(--text-muted);">一鍵計算實體庫存缺卡，並按照實體卡冊動線產生最佳取卡導引。</p>
+            </div>
+            <!-- Quick Preset Samples -->
+            <div style="display: flex; gap: 8px;">
+              <button class="btn btn-sm" @click="loadSampleDeck('staples')">載入範例手坑組</button>
+              <button class="btn btn-sm" @click="loadSampleDeck('tenpai')">載入天盃龍範例</button>
+            </div>
+          </div>
+
+          <!-- Allocation Strategies -->
+          <div class="strategy-selector">
+            <div class="strategy-chip" :class="{ active: selectedStrategy === 'LOWEST_RARITY' }" @click="selectedStrategy = 'LOWEST_RARITY'">
+              <div class="strategy-title">🛡️ 低罕優先 (預設)</div>
+              <div class="strategy-desc">優先拿平卡/普卡組牌，將高罕/25th 珍貴收藏留在卡冊中受到保護。</div>
+            </div>
+            <div class="strategy-chip" :class="{ active: selectedStrategy === 'LOCATION_PROXIMITY' }" @click="selectedStrategy = 'LOCATION_PROXIMITY'">
+              <div class="strategy-title">📍 同盒順路優先</div>
+              <div class="strategy-desc">優先取用同一卡冊/同一手坑盒內的卡片，減少翻找卡冊的次數。</div>
+            </div>
+            <div class="strategy-chip" :class="{ active: selectedStrategy === 'HIGHEST_RARITY' }" @click="selectedStrategy = 'HIGHEST_RARITY'">
+              <div class="strategy-title">💎 高罕炫耀優先</div>
+              <div class="strategy-desc">全閃/高罕貴度優先，適合比賽玩家一鍵組出最豪華卡組。</div>
+            </div>
+          </div>
+
+          <!-- Input Area -->
+          <div style="display: grid; grid-template-columns: 1fr auto; gap: 12px;">
+            <textarea v-model="ydkText" placeholder="在此貼上 .ydk 檔案內容（或點選上方範例按鈕）..." rows="4" style="width: 100%; background: var(--bg-primary); color: #fff; border: 1px solid var(--border-color); padding: 10px; border-radius: 8px; font-family: monospace; font-size: 0.85rem;"></textarea>
+            <button class="btn btn-primary" style="height: 100%; min-width: 140px; justify-content: center;" @click="analyzeDeck">
+              <i class="fa-solid fa-magnifying-glass-chart"></i> 開始診斷
+            </button>
+          </div>
+        </div>
+
+        <!-- Analysis Results Dashboard -->
+        <div v-if="deckResult" style="display: flex; flex-direction: column; gap: 1.5rem;">
+          <!-- Metrics Bar -->
+          <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px;">
+            <div class="video-card" style="padding: 16px; text-align: center;">
+              <div style="font-size: 0.8rem; color: var(--text-muted);">牌組總張數</div>
+              <div style="font-size: 1.8rem; font-weight: 800; color: #fff;">{{ deckResult.total_required }}</div>
+            </div>
+            <div class="video-card" style="padding: 16px; text-align: center;">
+              <div style="font-size: 0.8rem; color: var(--text-muted);">實體已擁有 (齊全)</div>
+              <div style="font-size: 1.8rem; font-weight: 800; color: var(--accent-green);">{{ deckResult.total_found }}</div>
+            </div>
+            <div class="video-card" style="padding: 16px; text-align: center;">
+              <div style="font-size: 0.8rem; color: var(--text-muted);">尚缺張數</div>
+              <div style="font-size: 1.8rem; font-weight: 800;" :style="{ color: deckResult.total_missing > 0 ? 'var(--accent-red)' : 'var(--accent-green)' }">
+                {{ deckResult.total_missing }}
+              </div>
+            </div>
+            <div class="video-card" style="padding: 16px; text-align: center;">
+              <div style="font-size: 0.8rem; color: var(--text-muted);">實體滿足率</div>
+              <div style="font-size: 1.8rem; font-weight: 800; color: var(--accent-gold);">{{ deckResult.fulfillment_rate }}%</div>
+            </div>
+          </div>
+
+          <!-- Pickup Checklist & Missing Cards Grid -->
+          <div style="display: grid; grid-template-columns: 1.2fr 1fr; gap: 1.5rem;">
+            <!-- Pickup Route -->
+            <div class="video-card" style="padding: 18px;">
+              <div style="font-weight: 700; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
+                <span><i class="fa-solid fa-route" style="color: var(--accent-gold);"></i> 實體取卡動線導引 (按卡冊/頁面排序)</span>
+                <span style="font-size: 0.8rem; color: var(--accent-cyan);">共需取出 {{ deckResult.pickup_route.length }} 張</span>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 8px; max-height: 400px; overflow-y: auto;">
+                <div v-for="(step, idx) in deckResult.pickup_route" :key="idx" style="background: var(--bg-tertiary); padding: 10px 14px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center;">
+                  <div style="display: flex; align-items: center; gap: 10px;">
+                    <div style="background: var(--bg-secondary); border-radius: 50%; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; font-size: 0.8rem; font-weight: 700; color: var(--accent-gold);">
+                      {{ idx + 1 }}
+                    </div>
+                    <div>
+                      <strong style="color: #fff;">{{ step.card_name }}</strong>
+                      <span style="color: var(--text-muted); font-size: 0.78rem; margin-left: 6px;">[{{ step.set_code }}]</span>
+                      <span class="hotkey-badge" style="margin-left: 6px;">{{ step.rarity }}</span>
+                    </div>
+                  </div>
+                  <div style="text-align: right; font-size: 0.85rem; color: var(--accent-cyan);">
+                    <div>{{ step.storage_name }}</div>
+                    <div style="font-size: 0.75rem; color: var(--text-muted);">第 {{ step.page_num }} 頁 · 第 {{ step.slot_num }} 格</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Missing Cards & Export -->
+            <div class="video-card" style="padding: 18px;">
+              <div style="font-weight: 700; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
+                <span><i class="fa-solid fa-triangle-exclamation" style="color: var(--accent-red);"></i> 缺卡 / 借卡清單</span>
+                <button class="btn btn-sm btn-primary" @click="copyBorrowList">
+                  <i class="fa-solid fa-copy"></i> 複製文字清單
+                </button>
+              </div>
+              <div v-if="deckResult.missing_cards.length === 0" style="text-align: center; padding: 40px 0; color: var(--accent-green);">
+                <i class="fa-solid fa-circle-check" style="font-size: 2.5rem; margin-bottom: 10px;"></i>
+                <div>太棒了！所有卡片皆在實體庫存中，無缺卡！</div>
+              </div>
+              <div v-else style="display: flex; flex-direction: column; gap: 8px; max-height: 400px; overflow-y: auto;">
+                <div v-for="m in deckResult.missing_cards" :key="m.passcode" style="background: rgba(255, 82, 82, 0.08); border: 1px solid rgba(255, 82, 82, 0.2); padding: 10px 14px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center;">
+                  <div>
+                    <strong style="color: #fff;">{{ m.name_zh || m.name_ja }}</strong>
+                    <div style="font-size: 0.75rem; color: var(--text-muted);">卡密: {{ m.passcode }} (已有 {{ m.owned_count }} / 需 {{ m.required_count }})</div>
+                  </div>
+                  <div style="font-weight: 800; color: var(--accent-red); font-size: 1.1rem;">
+                    缺 {{ m.missing_count }} 張
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: INVENTORY & BINDER -->
+      <section v-if="currentTab === 'inventory'" style="display: flex; flex-direction: column; gap: 1.5rem;">
+        <div class="video-card" style="padding: 20px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <div>
+              <h2 style="font-size: 1.2rem; font-weight: 700;">📘 實體卡冊與庫存管理</h2>
+              <p style="font-size: 0.85rem; color: var(--text-muted);">總覽所有已收錄之實體卡片、卡冊分佈與九宮格頁面。</p>
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <select v-model="activeBinderId" style="background: var(--bg-tertiary); color: #fff; border: 1px solid var(--border-color); padding: 8px 12px; border-radius: 6px;">
+                <option v-for="c in containers" :key="c.storage_id" :value="c.storage_id">{{ c.name }}</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- 9-Pocket Binder Page Visualizer -->
+          <div style="margin-bottom: 20px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+              <span style="font-weight: 700; color: var(--accent-gold);">📖 虛擬卡冊九宮格視圖 (第 {{ viewPageNum }} 頁)</span>
+              <div style="display: flex; gap: 6px;">
+                <button class="btn btn-sm" @click="viewPageNum = Math.max(1, viewPageNum - 1)">上一頁</button>
+                <button class="btn btn-sm" @click="viewPageNum++">下一頁</button>
+              </div>
+            </div>
+            <div class="binder-page-grid">
+              <div v-for="slot in 9" :key="slot" class="pocket-slot" :class="{ occupied: getCardInSlot(slot) }">
+                <span class="slot-num">#{{ slot }}</span>
+                <template v-if="getCardInSlot(slot)">
+                  <div style="font-weight: 700; font-size: 0.85rem; color: #fff; margin-bottom: 4px;">
+                    {{ getCardInSlot(slot).card_name_zh || getCardInSlot(slot).card_name_ja }}
+                  </div>
+                  <div style="font-size: 0.72rem; color: var(--text-muted);">{{ getCardInSlot(slot).set_code }}</div>
+                  <span class="hotkey-badge" style="margin-top: 6px;">{{ getCardInSlot(slot).rarity }}</span>
+                  <button @click="deleteItem(getCardInSlot(slot).item_id)" style="margin-top: 8px; background: transparent; border: none; color: var(--accent-red); cursor: pointer; font-size: 0.75rem;">
+                    <i class="fa-solid fa-trash"></i>
+                  </button>
+                </template>
+                <template v-else>
+                  <span style="font-size: 0.78rem; color: #475569;">空白卡槽</span>
+                </template>
+              </div>
+            </div>
+          </div>
+
+          <!-- Inventory Table -->
+          <div>
+            <h3 style="font-size: 1rem; font-weight: 700; margin-bottom: 10px;">📋 完整實體卡庫存清單 (共 {{ allInventory.length }} 筆)</h3>
+            <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 0.88rem;">
+              <thead>
+                <tr style="border-bottom: 1px solid var(--border-color); color: var(--text-muted);">
+                  <th style="padding: 10px;">卡名</th>
+                  <th style="padding: 10px;">卡包字軌</th>
+                  <th style="padding: 10px;">罕貴度</th>
+                  <th style="padding: 10px;">收納容器</th>
+                  <th style="padding: 10px;">位置 (頁-格)</th>
+                  <th style="padding: 10px;">數量</th>
+                  <th style="padding: 10px;">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in allInventory" :key="item.item_id" style="border-bottom: 1px solid rgba(43, 54, 68, 0.4);">
+                  <td style="padding: 10px; font-weight: 600; color: #fff;">{{ item.card_name_zh || item.card_name_ja }}</td>
+                  <td style="padding: 10px; color: var(--text-muted);">{{ item.set_code }}</td>
+                  <td style="padding: 10px;"><span class="hotkey-badge">{{ item.rarity }}</span></td>
+                  <td style="padding: 10px; color: var(--accent-cyan);">{{ item.storage_name }}</td>
+                  <td style="padding: 10px;">P.{{ item.page_num }} - #{{ item.slot_num }}</td>
+                  <td style="padding: 10px;">{{ item.quantity }}</td>
+                  <td style="padding: 10px;">
+                    <button @click="deleteItem(item.item_id)" style="background: transparent; border: none; color: var(--accent-red); cursor: pointer;">
+                      <i class="fa-solid fa-trash"></i>
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- 1~5 HOTKEY RARITY SELECTION MODAL -->
+    <div v-if="activeCandidate" class="modal-backdrop" @click.self="closeModal">
+      <div class="rarity-modal-card">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px;">
+          <div>
+            <div style="font-size: 0.8rem; color: var(--accent-gold); font-weight: 700; letter-spacing: 1px;">
+              ✨ 識別到實體卡片 · 請按數字鍵 (1~5) 快速入庫
+            </div>
+            <h2 style="font-size: 1.4rem; font-weight: 800; color: #fff; margin-top: 4px;">
+              {{ activeCandidate.name_zh || activeCandidate.name_ja }}
+            </h2>
+            <div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 2px;">
+              {{ activeCandidate.name_ja }} · 字軌: <strong style="color: #fff;">{{ activeCandidate.set_code }}</strong> (卡密: {{ activeCandidate.passcode }})
+            </div>
+          </div>
+          <button @click="closeModal" style="background: transparent; border: none; color: var(--text-muted); font-size: 1.2rem; cursor: pointer;">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+
+        <div style="background: var(--bg-primary); padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 0.85rem; display: flex; justify-content: space-between;">
+          <span>預設存入：<strong>{{ currentContainerName }}</strong> (第 {{ currentPageNum }} 頁 · 第 {{ currentSlotNum }} 格)</span>
+        </div>
+
+        <!-- Rarity Candidate Grid -->
+        <div class="rarity-options-grid">
+          <div v-for="(rarity, index) in activeCandidate.candidate_rarities.slice(0, 5)" :key="rarity" class="rarity-key-btn" @click="selectRarityAndAdd(rarity)">
+            <span class="hotkey-badge">[{{ index + 1 }}]</span>
+            <span class="rarity-label">{{ rarity }}</span>
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: var(--text-muted);">
+          <span>鍵盤按下 <kbd style="background: #2b3644; padding: 2px 6px; border-radius: 4px; color: #fff;">1~5</kbd> 瞬間歸檔</span>
+          <button class="btn btn-sm" @click="closeModal">取消 (ESC)</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
