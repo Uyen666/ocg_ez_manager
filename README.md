@@ -17,6 +17,10 @@
   <a href="#-english">English</a> · <a href="#-繁體中文">繁體中文</a> · <a href="#-快速開始-quick-start">Quick Start</a>
 </p>
 
+<p align="center">
+  <img src="assets/screenshot.png" alt="OCG EZ Manager Vue 3 Dark HUD with OpenCV 4-corner card detection" width="800" />
+</p>
+
 ---
 
 ## 🇺🇸 English
