@@ -1,15 +1,55 @@
-# 🎴 OCG EZ Manager (遊戲王 OCG 實體卡智能掃描與卡冊管理系統)
+<h1 align="center">OCG EZ Manager</h1>
 
-[![Python Version](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688.svg)](https://fastapi.tiangolo.com/)
-[![OpenCV](https://img.shields.io/badge/Vision-OpenCV%20%2B%20WarpPerspective-5C3EE8.svg)](https://opencv.org/)
-[![Vue 3](https://img.shields.io/badge/Frontend-Vue%203-4FC08D.svg)](https://vuejs.org/)
-[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+<p align="center">
+  <strong>Yu-Gi-Oh! OCG Physical Card Scanner &amp; 9-Pocket Binder Manager (FastAPI + OpenCV + Vue 3)</strong><br />
+  專為遊戲王 OCG 牌手打造的實體卡視覺掃描、1~5 鍵秒速入庫與 .ydk 取卡動線管理系統
+</p>
 
-> **專為遊戲王 (Yu-Gi-Oh! OCG) 牌手打造的實體卡智能掃描與卡冊管理神器！**  
-> 透過筆電鏡頭或 USB 外接攝影機，實現「即放即掃、四角自動拉平、1~5 數字鍵瞬間入庫」，並支援匯入 `.ydk` 牌組檔案，根據「低罕保護/同盒順路/高罕炫耀」策略自動計算缺卡並生成最佳實體取卡路線。
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg?style=flat-square&logo=python&logoColor=white" alt="Python" />
+  <img src="https://img.shields.io/badge/Backend-FastAPI-009688.svg?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/Vision-OpenCV-5C3EE8.svg?style=flat-square&logo=opencv&logoColor=white" alt="OpenCV" />
+  <img src="https://img.shields.io/badge/Frontend-Vue%203-4FC08D.svg?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue 3" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-brightgreen.svg?style=flat-square" alt="MIT License" /></a>
+</p>
+
+<p align="center">
+  <a href="#-english">English</a> · <a href="#-繁體中文">繁體中文</a> · <a href="#-快速開始-quick-start">Quick Start</a>
+</p>
 
 ---
+
+## 🇺🇸 English
+
+### Overview
+
+**OCG EZ Manager** turns any laptop webcam or USB camera into a sub-second physical **Yu-Gi-Oh! OCG** card cataloging workstation and tournament deck-building assistant.
+
+- **Real-Time OpenCV Capture & Perspective Warping**: Zero-lag background frame capture (`BUFFERSIZE = 1`) with automatic 4-corner detection and `1:1.458` perspective rectification (plus single/multi-card modes and a virtual webcam fallback for testing).
+- **1–5 Rarity Hotkey Cataloging (<1s/card)**: Recognizes card set codes (e.g., `RC04-JP009`), surfaces official candidate rarities (`N / SR / UR / SER / QCSER`), plays Web Audio confirmation cues, and auto-advances 9-pocket binder slots.
+- **`.ydk` Deck Diagnostics & Physical Pickup Routing**: Imports `.ydk` decklists and computes optimal binder pickup routes under three allocation policies (**Low-Rarity First**, **Same-Binder First**, or **Max-Rarity Flex**) alongside copyable missing-card lists.
+- **9-Pocket Binder Visualizer**: Visualizes physical binder pages, slot coordinates, and inventory state in a responsive dark Vue 3 HUD.
+
+### Quick Start
+
+```bash
+git clone https://github.com/Uyen666/ocg_ez_manager.git
+cd ocg_ez_manager
+python -m venv .venv
+# Activate virtual env, then:
+pip install -r requirements.txt
+python -m backend.database.db_builder
+uvicorn backend.app:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Open `http://127.0.0.1:8000` (Swagger API docs at `/docs`).
+
+---
+
+## 🇹🇼 繁體中文
+
+> **專為遊戲王 (Yu-Gi-Oh! OCG) 牌手打造的實體卡智能掃描與卡冊管理神器！**  
+> 透過筆電鏡頭或 USB 外接攝影機，實現「即放即掃、四角自動拉平、1~5 數字鍵瞬間入庫」，並支援匯入 `.ydk` 牌組檔案自動規劃實體取卡動線。
 
 ## 🌟 核心特色 (Core Features)
 
